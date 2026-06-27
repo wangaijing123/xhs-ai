@@ -3,8 +3,8 @@ import { NextResponse } from 'next/server'
 // IP 限流存储（内存版，生产环境建议用 Redis）
 const ipCallCounts = new Map<string, { count: number; date: string }>()
 
-// 每个 IP 每天最多调用 10 次
-const DAILY_LIMIT = 10
+// 每个 IP 每天最多调用 50 次（防滥用）
+const DAILY_LIMIT = 50
 
 function getClientIp(request: Request): string {
   return (
@@ -43,7 +43,7 @@ export async function POST(request: Request) {
     if (!allowed) {
       return NextResponse.json(
         { 
-          error: '今日调用次数已达上限（10次），请明天再试',
+          error: '今日调用次数已达上限（50次），请明天再试',
           remaining: 0
         },
         { status: 429 }

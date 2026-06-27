@@ -1,0 +1,17 @@
+{
+  "envId": "dev-d9gxuhl900b8bd320",
+  "functionRoot": "functions",
+  "functions": [
+    {
+      "name": "title-generator-api",
+      "timeout": 60,
+      "runtime": "Nodejs20.19",
+      "memorySize": 256,
+      "handler": "index.main_handler",
+      "envVariables": {
+        "DASHSCOPE_API_KEY": "sk-sp-D.LHLIR.DPU8.MEUCIQDfbSPkHlOjGyPLKpG8MCkEYMm6vHDFqTGR8iobLWwDLwIgH3QmPcOwPK/hZJCWBmqOj+Bjm0u+HdNdbtQ6FwGPfPY=",
+        "DASHSCOPE_BASE_URL": "https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1"
+      }
+    }
+  ]
+}

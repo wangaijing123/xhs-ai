@@ -2,9 +2,9 @@
 
 import { useState, useEffect } from 'react';
 
-const FREE_TRIAL_DAYS = 3;
+const FREE_TRIAL_COUNT = 5;
 const STORAGE_KEY = 'title-generator-trial';
-const PAID_DURATION_DAYS = 90; // 3个月
+const PAID_DAILY_LIMIT = 50;
 
 export default function Home() {
   const [topic, setTopic] = useState('');
@@ -13,10 +13,9 @@ export default function Home() {
   const [loading, setLoading] = useState(false);
   const [copied, setCopied] = useState<number | null>(null);
   const [isPaid, setIsPaid] = useState(false);
-  const [inTrial, setInTrial] = useState(false);
   const [showPaywall, setShowPaywall] = useState(false);
   const [dailyRemaining, setDailyRemaining] = useState<number | null>(null);
-  const [rateLimitError, setRateLimitError] = useState<string | null>(null);
+  const [totalRemaining, setTotalRemaining] = useState<number>(FREE_TRIAL_COUNT);
 
   // 初始化：读取本地存储
   useEffect(() => {
@@ -24,38 +23,17 @@ export default function Home() {
     if (stored) {
       try {
         const data = JSON.parse(stored);
-        // 检查是否已付费且未过期
-        if (data.isPaid && data.paidUntil) {
-          const expiryDate = new Date(data.paidUntil);
-          if (expiryDate > new Date()) {
-            setIsPaid(true);
-            setInTrial(false);
-          } else {
-            setIsPaid(false);
-          }
+        // 检查是否已付费
+        if (data.isPaid) {
+          setIsPaid(true);
         }
-        // 检查免费试用是否过期
-        if (data.trialStart) {
-          const trialEnd = new Date(data.trialStart);
-          trialEnd.setDate(trialEnd.getDate() + FREE_TRIAL_DAYS);
-          if (trialEnd > new Date()) {
-            setInTrial(true);
-          }
-        } else {
-          // 首次访问，开始试用
-          const now = new Date().toISOString();
-          data.trialStart = now;
-          localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
-          setInTrial(true);
+        // 读取使用次数
+        if (data.usageCount !== undefined) {
+          setTotalRemaining(Math.max(0, FREE_TRIAL_COUNT - data.usageCount));
         }
       } catch (e) {
         // ignore
       }
-    } else {
-      // 首次访问，开始试用
-      const now = new Date().toISOString();
-      localStorage.setItem(STORAGE_KEY, JSON.stringify({ trialStart: now, isPaid: false }));
-      setInTrial(true);
     }
 
     // 查询今日剩余次数
@@ -70,16 +48,18 @@ export default function Home() {
   }, []);
 
   // 保存使用记录
-  const saveUsage = (paid: boolean, paidUntil?: string) => {
+  const saveUsage = (paid: boolean) => {
     const stored = localStorage.getItem(STORAGE_KEY);
     const data = stored ? JSON.parse(stored) : {};
     data.isPaid = paid;
-    if (paidUntil) data.paidUntil = paidUntil;
+    if (!paid) {
+      data.usageCount = (data.usageCount || 0) + 1;
+    }
     localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
   };
 
   const canUse = () => {
-    return isPaid || inTrial;
+    return isPaid || totalRemaining > 0;
   };
 
   const generate = async () => {
@@ -110,10 +90,17 @@ export default function Home() {
       
       if (data.titles) {
         setTitles(data.titles);
-        setRateLimitError(null);
+        // 更新总剩余次数
+        if (!isPaid) {
+          const stored = localStorage.getItem(STORAGE_KEY);
+          const savedData = stored ? JSON.parse(stored) : {};
+          savedData.usageCount = (savedData.usageCount || 0) + 1;
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(savedData));
+          setTotalRemaining(Math.max(0, FREE_TRIAL_COUNT - savedData.usageCount));
+        }
       } else if (res.status === 429) {
         // 限流错误
-        setRateLimitError(data.error || '今日调用次数已达上限，请明天再试');
+        alert(data.error || '今日调用次数已达上限，请明天再试');
         setDailyRemaining(0);
       } else {
         alert(data.error || '生成失败');
@@ -134,14 +121,13 @@ export default function Home() {
   const activate = () => {
     const code = prompt('请输入激活码：');
     if (code === 'XHS2026') {
-      const paidUntil = new Date();
-      paidUntil.setDate(paidUntil.getDate() + PAID_DURATION_DAYS);
-      const paidUntilStr = paidUntil.toISOString();
       setIsPaid(true);
-      setInTrial(false);
-      saveUsage(true, paidUntilStr);
+      const stored = localStorage.getItem(STORAGE_KEY);
+      const data = stored ? JSON.parse(stored) : {};
+      data.isPaid = true;
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
       setShowPaywall(false);
-      alert(`激活成功！可使用至 ${paidUntil.toLocaleDateString('zh-CN')}`);
+      alert('激活成功！永久免费使用，每天可生成 50 次');
     } else if (code) {
       alert('激活码无效');
     }
@@ -155,44 +141,23 @@ export default function Home() {
             🔥 小红书爆款标题生成器
           </h1>
           <p className="text-gray-600">
-            输入主题，AI 帮你生成 10 个吸引人的标题 · 每天限用 10 次
+            输入主题，AI 帮你生成 10 个吸引人的标题
           </p>
-          {!isPaid && inTrial && (() => {
-            const stored = localStorage.getItem(STORAGE_KEY);
-            if (stored) {
-              try {
-                const data = JSON.parse(stored);
-                if (data.trialStart) {
-                  const trialEnd = new Date(data.trialStart);
-                  trialEnd.setDate(trialEnd.getDate() + FREE_TRIAL_DAYS);
-                  const daysLeft = Math.ceil((trialEnd.getTime() - Date.now()) / (1000 * 60 * 60 * 24));
-                  return (
-                    <p className="text-sm text-pink-500 mt-2">
-                      🎁 免费试用中 · 剩余 {daysLeft} 天
-                    </p>
-                  );
-                }
-              } catch (e) {}
-            }
-            return null;
-          })()}
-          {isPaid && (() => {
-            const stored = localStorage.getItem(STORAGE_KEY);
-            if (stored) {
-              try {
-                const data = JSON.parse(stored);
-                if (data.paidUntil) {
-                  const expiryDate = new Date(data.paidUntil);
-                  return (
-                    <p className="text-sm text-green-500 mt-2">
-                      ✅ 已激活 · 有效期至 {expiryDate.toLocaleDateString('zh-CN')}
-                    </p>
-                  );
-                }
-              } catch (e) {}
-            }
-            return <p className="text-sm text-green-500 mt-2">✅ 已激活</p>;
-          })()}
+          {!isPaid && totalRemaining > 0 && (
+            <p className="text-sm text-pink-500 mt-2">
+              🎁 免费试用中 · 剩余 {totalRemaining} 次
+            </p>
+          )}
+          {!isPaid && totalRemaining === 0 && (
+            <p className="text-sm text-red-500 mt-2">
+              ⚠️ 免费次数已用完
+            </p>
+          )}
+          {isPaid && (
+            <p className="text-sm text-green-500 mt-2">
+              ✅ 已激活 · 永久免费使用
+            </p>
+          )}
         </header>
 
         <div className="max-w-2xl mx-auto">
@@ -245,7 +210,7 @@ export default function Home() {
             </button>
 
             <p className="text-xs text-gray-500 text-center mt-2">
-              💡 每天限用 10 次，0 点重置 · 免费试用 3 天
+              💡 免费 5 次 · 付费 9.9 元永久使用（每天 50 次）
             </p>
 
             {loading && (
@@ -260,26 +225,14 @@ export default function Home() {
             )}
 
             {/* 今日剩余次数提示 */}
-            {dailyRemaining !== null && (
+            {isPaid && dailyRemaining !== null && (
               <div className="mt-4 p-3 bg-gray-50 rounded-lg text-center">
                 <p className="text-sm text-gray-600">
                   {dailyRemaining > 0 ? (
-                    <>📊 今日还可免费生成 <span className="font-bold text-pink-500">{dailyRemaining}</span> 次</>
+                    <>📊 今日还可生成 <span className="font-bold text-green-500">{dailyRemaining}</span> 次</>
                   ) : (
-                    <>⚠️ 今日免费次数已用完，明天再来吧</>
+                    <>⚠️ 今日次数已用完，明天再来吧</>
                   )}
-                </p>
-              </div>
-            )}
-
-            {/* 限流错误提示 */}
-            {rateLimitError && (
-              <div className="mt-4 p-4 bg-yellow-50 border border-yellow-200 rounded-lg">
-                <p className="text-sm text-yellow-800">
-                  <span className="font-bold">⚠️ {rateLimitError}</span>
-                </p>
-                <p className="text-xs text-yellow-600 mt-2">
-                  💡 小贴士：每天 0 点重置次数，或者<a href="#paywall" onClick={(e) => { e.preventDefault(); setShowPaywall(true); }} className="underline font-medium">解锁会员</a>享无限使用
                 </p>
               </div>
             )}
@@ -312,9 +265,9 @@ export default function Home() {
         {showPaywall && (
           <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
             <div className="bg-white rounded-2xl p-8 max-w-md mx-4">
-              <h2 className="text-2xl font-bold text-gray-900 mb-4">免费试用已结束</h2>
+              <h2 className="text-2xl font-bold text-gray-900 mb-4">免费次数已用完</h2>
               <p className="text-gray-600 mb-6">
-                您的 7 天免费试用已到期，解锁使用 3 个月仅需 ¥9.9
+                解锁永久使用仅需 ¥9.9，每天可生成 50 次
               </p>
               
               <div className="bg-pink-50 rounded-lg p-4 mb-6">
@@ -325,7 +278,7 @@ export default function Home() {
                 <div className="space-y-2 text-sm text-gray-600">
                   <p>1️⃣ 微信扫码支付 ¥9.9</p>
                   <p>2️⃣ 截图支付记录，添加微信：<span className="font-mono font-bold text-red-500">13120183991</span></p>
-                  <p>3️⃣ 我发送激活码给您，点击下方「输入激活码」即可使用 3 个月</p>
+                  <p>3️⃣ 我发送激活码给您，点击下方「输入激活码」即可永久使用</p>
                 </div>
               </div>
 
